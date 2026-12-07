@@ -516,6 +516,29 @@ def test_adjust_request_rejects_responses_bypasses(tokenizer, kwargs, reason):
         Apertus2Parser(tokenizer).adjust_request(request)
 
 
+@pytest.mark.parametrize("status", ["incomplete", "in_progress"])
+def test_adjust_request_rejects_responses_prefill(tokenizer, status) -> None:
+    partial = {
+        "type": "message",
+        "id": "msg_0",
+        "role": "assistant",
+        "status": status,
+        "content": [{"type": "output_text", "text": "Pablo", "annotations": []}],
+    }
+    request = ResponsesRequest(
+        model="m", input=[{"role": "user", "content": "Hi"}, partial]
+    )
+    with pytest.raises(ValueError, match="needs /v1/chat/completions"):
+        Apertus2Parser(tokenizer).adjust_request(request)
+
+
+def test_responses_ignore_a_chat_prefill_flag(tokenizer) -> None:
+    request = ResponsesRequest(model="m", input="Hi", continue_final_message=True)
+    ids = _ids(tokenizer, "<|out|>reply<|hdr|>Hello<|/out|><|wait|>")
+    parsed = Apertus2Parser(tokenizer).parse("x", request, model_output_token_ids=ids)
+    assert parsed == (None, "Hello", None)
+
+
 def test_adjust_request_masks_responses(tokenizer) -> None:
     request = ResponsesRequest(model="m", input="Hi", tools=RESPONSES_TOOLS)
     assert Apertus2Parser(tokenizer).adjust_request(request).logit_bias
@@ -589,6 +612,7 @@ def test_prefill_leaves_the_reply_open(tokenizer, reasoning) -> None:
         [{"role": "assistant", "content": "x"}],
         [*MESSAGES, {"role": "assistant", "content": ""}],
         [*MESSAGES, {"role": "assistant", "reasoning_content": "hm"}],
+        [*MESSAGES, {"role": "assistant", "content": "a", "tool_calls": [{}]}],
         [
             *MESSAGES,
             {"role": "assistant", "content": "a"},
@@ -612,12 +636,7 @@ def test_prefill_needs_a_reply_to_continue(tokenizer, messages) -> None:
     ],
 )
 def test_prefilled_output_starts_inside_the_reply(tokenizer, text, content) -> None:
-    request = SimpleNamespace(
-        include_reasoning=True,
-        tools=None,
-        tool_choice=None,
-        continue_final_message=True,
-    )
+    request = _chat_request(continue_final_message=True, add_generation_prompt=False)
     ids = _ids(tokenizer, text)
     parsed = Apertus2Parser(tokenizer).parse("x", request, model_output_token_ids=ids)
     assert parsed == (None, content, None)

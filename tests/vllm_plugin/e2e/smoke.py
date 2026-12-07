@@ -212,6 +212,16 @@ def main() -> None:
     )
     check("responses 200", status == 200, body)
 
+    partial = {
+        "type": "message",
+        "id": "msg_0",
+        "role": "assistant",
+        "status": "incomplete",
+        "content": [{"type": "output_text", "text": "x", "annotations": []}],
+    }
+    status, body = post("/v1/responses", {"model": MODEL, "input": [*USER, partial]})
+    check("rejects responses prefill with 400", status == 400, (status, body))
+
     status, body = post(
         "/v1/messages",
         {"model": MODEL, "max_tokens": 16, "system": "Be brief.", "messages": USER},

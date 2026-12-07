@@ -240,7 +240,9 @@ Requests:
   yet).
 - With `continue_final_message` (and `add_generation_prompt: false`), the final
   assistant message is a prefill: its `reasoning` (empty if absent) and open
-  reply end the prompt, and the response holds only the continuation.
+  reply end the prompt, and the response holds only the continuation. This is
+  for `/v1/chat/completions`; a partial assistant item on `/v1/responses` is
+  rejected.
 - Every request gets a -100 `logit_bias` on all forbidden special tokens (a
   strong bias, not a hard mask).
 - Rejected with HTTP 400: `ignore_eos`, `min_tokens`, beam search, `stop`,
