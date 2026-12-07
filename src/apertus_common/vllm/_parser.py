@@ -46,7 +46,7 @@ from vllm.parser.engine.parser_engine import ParserEngine
 from vllm.parser.engine.parser_engine_config import ParserEngineConfig
 
 from apertus_common.errors import ParseFailure, StreamParseError, TokenizerError
-from apertus_common.model import Call
+from apertus_common.model import Call, Reply
 from apertus_common.parsing import (
     MessageCompleted,
     MessageStart,
@@ -91,11 +91,14 @@ class _Projection:
     stays.
     """
 
-    def __init__(self, encoding: ApertusEncoding, used_ids: set[str]) -> None:
+    def __init__(self, encoding: ApertusEncoding, request: Any) -> None:
         self._parser = encoding.output_parser()
         self._closed = False
         self._active: str | None = None
-        self._call_ids = used_ids
+        self._call_ids = _history_call_ids(request)
+        if getattr(request, "continue_final_message", False):
+            # The prompt ends inside a reply, so the output starts there.
+            self.push(encoding.encode_items([Reply(payload="", open=True)]))
 
     def push(self, token_ids: Sequence[int], *, finished: bool = False) -> _Delta:
         delta = _Delta()
@@ -260,7 +263,7 @@ class Apertus2Parser(ParserEngine):
     ) -> tuple[str | None, str | None, list[FunctionCall] | None]:
         if model_output and not model_output_token_ids:
             raise ValueError("Apertus 2 parsing requires the generated token IDs")
-        projection = _Projection(self._encoding, _history_call_ids(request))
+        projection = _Projection(self._encoding, request)
         delta = projection.push(list(model_output_token_ids), finished=True)
         _drop_disabled_calls(delta, request)
         calls = [
@@ -279,7 +282,7 @@ class Apertus2Parser(ParserEngine):
         finished: bool,
     ) -> DeltaMessage | None:
         if self._stream is None:
-            self._stream = _Projection(self._encoding, _history_call_ids(request))
+            self._stream = _Projection(self._encoding, request)
         delta = self._stream.push(delta_token_ids, finished=finished)
         self._counter.feed(delta_token_ids)
         _drop_disabled_calls(delta, request)

@@ -565,6 +565,65 @@ def test_trailing_assistant_message_is_rejected(tokenizer) -> None:
         tokenizer.apply_chat_template(conversation, conversation=conversation)
 
 
+@pytest.mark.parametrize("reasoning", ["A painter, surely.", None])
+def test_prefill_leaves_the_reply_open(tokenizer, reasoning) -> None:
+    assistant = {"role": "assistant", "content": "Pablo was"}
+    if reasoning:
+        assistant["reasoning_content"] = reasoning
+    conversation = [*MESSAGES, assistant]
+    prompt = tokenizer.apply_chat_template(
+        conversation, conversation=conversation, continue_final_message=True
+    )
+    ending = (
+        f"<|/in|><|out|>think<|hdr|>{reasoning or ''}<|/out|>"
+        "<|out|>reply<|hdr|>Pablo was"
+    )
+    ids = _ids(tokenizer, ending)
+    assert prompt[-len(ids) :] == ids
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        MESSAGES,
+        [{"role": "assistant", "content": "x"}],
+        [*MESSAGES, {"role": "assistant", "content": ""}],
+        [*MESSAGES, {"role": "assistant", "reasoning_content": "hm"}],
+        [
+            *MESSAGES,
+            {"role": "assistant", "content": "a"},
+            {"role": "assistant", "content": "b"},
+        ],
+    ],
+)
+def test_prefill_needs_a_reply_to_continue(tokenizer, messages) -> None:
+    with pytest.raises(ValueError, match="continue_final_message needs"):
+        tokenizer.apply_chat_template(
+            messages, conversation=messages, continue_final_message=True
+        )
+
+
+@pytest.mark.parametrize(
+    ("text", "content"),
+    [
+        (" a painter.<|/out|><|wait|>", " a painter."),
+        (" a pain", " a pain"),
+        ("<|/out|><|wait|>", None),
+    ],
+)
+def test_prefilled_output_starts_inside_the_reply(tokenizer, text, content) -> None:
+    request = SimpleNamespace(
+        include_reasoning=True,
+        tools=None,
+        tool_choice=None,
+        continue_final_message=True,
+    )
+    ids = _ids(tokenizer, text)
+    parsed = Apertus2Parser(tokenizer).parse("x", request, model_output_token_ids=ids)
+    assert parsed == (None, content, None)
+    assert _stream(tokenizer, ids, 1, request) == (None, content, [])
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -691,6 +750,21 @@ def test_render_path_replays_invalid_arguments(
 def test_render_path_rejects(online_renderer, messages, kwargs, reason) -> None:
     with pytest.raises(ValueError, match=reason):
         _render(online_renderer, messages, **kwargs)
+
+
+def test_render_path_prefills_with_replayed_reasoning(
+    online_renderer, tokenizer
+) -> None:
+    # vLLM hands the client's ``reasoning`` and the flag to the tokenizer.
+    assistant = {"role": "assistant", "content": "Pablo was", "reasoning": "Art."}
+    prompt = _render(
+        online_renderer,
+        [*MESSAGES, assistant],
+        continue_final_message=True,
+        add_generation_prompt=False,
+    )
+    ids = _ids(tokenizer, "<|out|>think<|hdr|>Art.<|/out|><|out|>reply<|hdr|>Pablo was")
+    assert prompt[-len(ids) :] == ids
 
 
 def test_sync_render_path_returns_token_ids(online_renderer, tokenizer) -> None:

@@ -238,6 +238,9 @@ Requests:
   system and developer messages merge into `behavior`, participant `name`s are
   dropped. A later system or developer message is rejected (no host role
   yet).
+- With `continue_final_message` (and `add_generation_prompt: false`), the final
+  assistant message is a prefill: its `reasoning` (empty if absent) and open
+  reply end the prompt, and the response holds only the continuation.
 - Every request gets a -100 `logit_bias` on all forbidden special tokens (a
   strong bias, not a hard mask).
 - Rejected with HTTP 400: `ignore_eos`, `min_tokens`, beam search, `stop`,
@@ -246,7 +249,8 @@ Requests:
   `allowed_token_ids`, `logit_bias` or `bad_words` on special tokens,
   `reasoning_effort` other than `low`, `medium` or `high` (including `none`,
   `xhigh`, `max`), `enable_thinking: false` and invalid
-  conversations such as a trailing assistant message.
+  conversations such as a trailing assistant message without
+  `continue_final_message`.
 - Replay matches the generation: valid tool-call arguments (parsed by vLLM)
   are re-serialized as compact JSON, others replay unchanged. Clients keep a
   burst's order only by sending one assistant message per streamed run.
