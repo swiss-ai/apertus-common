@@ -181,9 +181,9 @@ def _ids(tokenizer, text: str) -> list[int]:
     return tokenizer.encode(text, add_special_tokens=False)
 
 
-def _parse(tokenizer, ids: list[int]):
+def _parse(tokenizer, ids: list[int], request=REQUEST):
     reasoning, content, calls = Apertus2Parser(tokenizer).parse(
-        "unused", REQUEST, model_output_token_ids=ids
+        "unused", request, model_output_token_ids=ids
     )
     return reasoning, content, [(c.name, c.arguments) for c in calls or []]
 
@@ -516,13 +516,12 @@ def test_adjust_request_rejects_responses_bypasses(tokenizer, kwargs, reason):
         Apertus2Parser(tokenizer).adjust_request(request)
 
 
-@pytest.mark.parametrize("status", ["incomplete", "in_progress"])
-def test_adjust_request_rejects_responses_prefill(tokenizer, status) -> None:
+def test_adjust_request_rejects_responses_prefill(tokenizer) -> None:
     partial = {
         "type": "message",
         "id": "msg_0",
         "role": "assistant",
-        "status": status,
+        "status": "incomplete",
         "content": [{"type": "output_text", "text": "Pablo", "annotations": []}],
     }
     request = ResponsesRequest(
@@ -588,6 +587,28 @@ def test_trailing_assistant_message_is_rejected(tokenizer) -> None:
         tokenizer.apply_chat_template(conversation, conversation=conversation)
 
 
+def test_prefill_continues_after_a_tool_result(tokenizer) -> None:
+    function = {"name": "get_weather", "arguments": '{"city":"SF"}'}
+    call = {"id": "apertus_0", "type": "function", "function": function}
+    conversation = [
+        *MESSAGES,
+        {"role": "assistant", "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "apertus_0", "content": "Sunny"},
+        {"role": "assistant", "content": "It is"},
+    ]
+    prompt = tokenizer.apply_chat_template(
+        conversation,
+        conversation=conversation,
+        tools=TOOLS,
+        continue_final_message=True,
+    )
+    ids = _ids(
+        tokenizer,
+        "Sunny<|/in|><|out|>think<|hdr|><|/out|><|out|>reply<|hdr|>It is",
+    )
+    assert prompt[-len(ids) :] == ids
+
+
 @pytest.mark.parametrize("reasoning", ["A painter, surely.", None])
 def test_prefill_leaves_the_reply_open(tokenizer, reasoning) -> None:
     assistant = {"role": "assistant", "content": "Pablo was"}
@@ -610,6 +631,7 @@ def test_prefill_leaves_the_reply_open(tokenizer, reasoning) -> None:
     [
         MESSAGES,
         [{"role": "assistant", "content": "x"}],
+        [*MESSAGES, {"role": "user", "content": "again"}],
         [*MESSAGES, {"role": "assistant", "content": ""}],
         [*MESSAGES, {"role": "assistant", "reasoning_content": "hm"}],
         [*MESSAGES, {"role": "assistant", "content": "a", "tool_calls": [{}]}],
@@ -628,19 +650,35 @@ def test_prefill_needs_a_reply_to_continue(tokenizer, messages) -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "content"),
+    ("text", "reasoning", "content", "calls"),
     [
-        (" a painter.<|/out|><|wait|>", " a painter."),
-        (" a pain", " a pain"),
-        ("<|/out|><|wait|>", None),
+        (" a painter.<|/out|><|wait|>", None, " a painter.", []),
+        (" a pain", None, " a pain", []),
+        ("<|/out|><|wait|>", None, None, []),
+        # The burst goes on after the continued reply; replies are joined.
+        (
+            f' painter.<|/out|>{CALL_HEADER}{{"city":"SF"}}<|/out|><|wait|>',
+            None,
+            " painter.",
+            [SF],
+        ),
+        (
+            " a<|/out|><|out|>think<|hdr|>t<|/out|><|out|>reply<|hdr|>b<|/out|><|wait|>",
+            "t",
+            " ab",
+            [],
+        ),
     ],
 )
-def test_prefilled_output_starts_inside_the_reply(tokenizer, text, content) -> None:
-    request = _chat_request(continue_final_message=True, add_generation_prompt=False)
+@pytest.mark.parametrize("chunk", [1, 3])
+def test_prefilled_output_starts_inside_the_reply(
+    tokenizer, text, reasoning, content, calls, chunk
+) -> None:
+    request = _chat_request(tools=TOOLS, continue_final_message=True)
     ids = _ids(tokenizer, text)
-    parsed = Apertus2Parser(tokenizer).parse("x", request, model_output_token_ids=ids)
-    assert parsed == (None, content, None)
-    assert _stream(tokenizer, ids, 1, request) == (None, content, [])
+    expected = (reasoning, content, calls)
+    assert _parse(tokenizer, ids, request) == expected
+    assert _stream(tokenizer, ids, chunk, request) == expected
 
 
 @pytest.mark.parametrize(
@@ -774,13 +812,11 @@ def test_render_path_rejects(online_renderer, messages, kwargs, reason) -> None:
 def test_render_path_prefills_with_replayed_reasoning(
     online_renderer, tokenizer
 ) -> None:
-    # vLLM hands the client's ``reasoning`` and the flag to the tokenizer.
+    # vLLM hands the client's ``reasoning`` and the flag to the tokenizer;
+    # ``add_generation_prompt`` stays unset.
     assistant = {"role": "assistant", "content": "Pablo was", "reasoning": "Art."}
     prompt = _render(
-        online_renderer,
-        [*MESSAGES, assistant],
-        continue_final_message=True,
-        add_generation_prompt=False,
+        online_renderer, [*MESSAGES, assistant], continue_final_message=True
     )
     ids = _ids(tokenizer, "<|out|>think<|hdr|>Art.<|/out|><|out|>reply<|hdr|>Pablo was")
     assert prompt[-len(ids) :] == ids

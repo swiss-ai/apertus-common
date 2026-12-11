@@ -177,9 +177,9 @@ def encode_chat(
     continue_final_message: bool = False,
     tokenize: bool = True,
 ) -> list[int] | str:
-    """Map OpenAI messages to an Apertus 2 conversation ending at ``<|/in|>``,
-    or, with ``continue_final_message``, inside the final assistant reply.
+    """Map OpenAI messages to an Apertus 2 conversation ending at ``<|/in|>``.
 
+    With ``continue_final_message`` it ends inside the final assistant reply.
     Invalid input raises ``ValueError``, which vLLM returns as HTTP 400.
     """
     _check_ending(messages, continue_final_message)

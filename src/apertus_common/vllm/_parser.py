@@ -99,11 +99,14 @@ class _Projection:
         self._closed = False
         self._active: str | None = None
         self._call_ids = _history_call_ids(request)
-        # Other request types accept any extra field, which rendering ignores.
+        # Chat requests only: a Responses request accepts a stray
+        # continue_final_message, which rendering ignores. Batch requests are
+        # not primed (README, "Not covered").
         if isinstance(request, ChatCompletionRequest) and (
             request.continue_final_message
         ):
-            # The prompt ends inside a reply, so the output starts there.
+            # The prompt ends inside a reply, so parsing starts in an open one.
+            # Its payload is empty: only the continuation is returned.
             self.push(encoding.encode_items([Reply(payload="", open=True)]))
 
     def push(self, token_ids: Sequence[int], *, finished: bool = False) -> _Delta:
@@ -368,8 +371,8 @@ class Apertus2Parser(ParserEngine):
             for word in getattr(request, "bad_words", None) or ()
         ):
             reasons.append("bad_words must not contain special tokens")
-        # vLLM renders a partial final item there as a prefill, which only
-        # chat requests parse.
+        # On /v1/responses vLLM renders a partial final item as a prefill,
+        # but only chat requests start the parser inside the reply.
         if isinstance(request, ResponsesRequest) and should_continue_final_message(
             request.input
         ):

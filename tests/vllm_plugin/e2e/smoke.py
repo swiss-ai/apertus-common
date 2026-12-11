@@ -152,12 +152,8 @@ def main() -> None:
     status, body = chat(**prefill, return_token_ids=True)
     message = body["choices"][0]["message"] if status == 200 else {}
     check("prefill 200", status == 200, body)
-    # The noise continues the open reply, so all of it is content.
-    check(
-        "prefill continuation is content",
-        bool(message.get("content")) and not message.get("reasoning"),
-        message,
-    )
+    # The noise continues the open reply, so the response has content.
+    check("prefill continuation is content", bool(message.get("content")), message)
     _, text = post(
         "/detokenize", {"model": MODEL, "tokens": body.get("prompt_token_ids", [])}
     )
@@ -220,7 +216,11 @@ def main() -> None:
         "content": [{"type": "output_text", "text": "x", "annotations": []}],
     }
     status, body = post("/v1/responses", {"model": MODEL, "input": [*USER, partial]})
-    check("rejects responses prefill with 400", status == 400, (status, body))
+    check(
+        "rejects responses prefill with 400",
+        status == 400 and "assistant prefill" in json.dumps(body),
+        (status, body),
+    )
 
     status, body = post(
         "/v1/messages",
