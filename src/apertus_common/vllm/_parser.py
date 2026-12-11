@@ -32,12 +32,15 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from vllm.entrypoints.chat_utils import make_tool_call_id
+from vllm.entrypoints.openai.chat_completion.protocol import ChatCompletionRequest
 from vllm.entrypoints.openai.engine.protocol import (
     DeltaFunctionCall,
     DeltaMessage,
     DeltaToolCall,
     FunctionCall,
 )
+from vllm.entrypoints.openai.responses.protocol import ResponsesRequest
+from vllm.entrypoints.openai.responses.utils import should_continue_final_message
 from vllm.parser.engine.adapters import (
     ParserEngineReasoningAdapter,
     ParserEngineToolAdapter,
@@ -46,7 +49,7 @@ from vllm.parser.engine.parser_engine import ParserEngine
 from vllm.parser.engine.parser_engine_config import ParserEngineConfig
 
 from apertus_common.errors import ParseFailure, StreamParseError, TokenizerError
-from apertus_common.model import Call
+from apertus_common.model import Call, Reply
 from apertus_common.parsing import (
     MessageCompleted,
     MessageStart,
@@ -91,11 +94,20 @@ class _Projection:
     stays.
     """
 
-    def __init__(self, encoding: ApertusEncoding, used_ids: set[str]) -> None:
+    def __init__(self, encoding: ApertusEncoding, request: Any) -> None:
         self._parser = encoding.output_parser()
         self._closed = False
         self._active: str | None = None
-        self._call_ids = used_ids
+        self._call_ids = _history_call_ids(request)
+        # Chat requests only: a Responses request accepts a stray
+        # continue_final_message, which rendering ignores. Batch requests are
+        # not primed (README, "Not covered").
+        if isinstance(request, ChatCompletionRequest) and (
+            request.continue_final_message
+        ):
+            # The prompt ends inside a reply, so parsing starts in an open one.
+            # Its payload is empty: only the continuation is returned.
+            self.push(encoding.encode_items([Reply(payload="", open=True)]))
 
     def push(self, token_ids: Sequence[int], *, finished: bool = False) -> _Delta:
         delta = _Delta()
@@ -260,7 +272,7 @@ class Apertus2Parser(ParserEngine):
     ) -> tuple[str | None, str | None, list[FunctionCall] | None]:
         if model_output and not model_output_token_ids:
             raise ValueError("Apertus 2 parsing requires the generated token IDs")
-        projection = _Projection(self._encoding, _history_call_ids(request))
+        projection = _Projection(self._encoding, request)
         delta = projection.push(list(model_output_token_ids), finished=True)
         _drop_disabled_calls(delta, request)
         calls = [
@@ -279,7 +291,7 @@ class Apertus2Parser(ParserEngine):
         finished: bool,
     ) -> DeltaMessage | None:
         if self._stream is None:
-            self._stream = _Projection(self._encoding, _history_call_ids(request))
+            self._stream = _Projection(self._encoding, request)
         delta = self._stream.push(delta_token_ids, finished=finished)
         self._counter.feed(delta_token_ids)
         _drop_disabled_calls(delta, request)
@@ -359,6 +371,12 @@ class Apertus2Parser(ParserEngine):
             for word in getattr(request, "bad_words", None) or ()
         ):
             reasons.append("bad_words must not contain special tokens")
+        # On /v1/responses vLLM renders a partial final item as a prefill,
+        # but only chat requests start the parser inside the reply.
+        if isinstance(request, ResponsesRequest) and should_continue_final_message(
+            request.input
+        ):
+            reasons.append("assistant prefill needs /v1/chat/completions")
         if reasons:
             raise ValueError(f"Unsupported for Apertus 2: {'; '.join(reasons)}")
 

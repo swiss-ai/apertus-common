@@ -238,6 +238,13 @@ Requests:
   system and developer messages merge into `behavior`, participant `name`s are
   dropped. A later system or developer message is rejected (no host role
   yet).
+- With `continue_final_message`, the final assistant message is a prefill: the
+  prompt ends with its `reasoning` as a think (empty if absent) and the open
+  reply, and the response holds only the continuation. The message needs
+  non-empty content, no tool calls and a user or tool message right before it.
+  Leave `add_generation_prompt` unset or `false`; vLLM rejects `true`. Only on
+  `/v1/chat/completions`; a partial assistant item on `/v1/responses` is
+  rejected.
 - Every request gets a -100 `logit_bias` on all forbidden special tokens (a
   strong bias, not a hard mask).
 - Rejected with HTTP 400: `ignore_eos`, `min_tokens`, beam search, `stop`,
@@ -246,7 +253,8 @@ Requests:
   `allowed_token_ids`, `logit_bias` or `bad_words` on special tokens,
   `reasoning_effort` other than `low`, `medium` or `high` (including `none`,
   `xhigh`, `max`), `enable_thinking: false` and invalid
-  conversations such as a trailing assistant message.
+  conversations such as a trailing assistant message without
+  `continue_final_message`.
 - Replay matches the generation: valid tool-call arguments (parsed by vLLM)
   are re-serialized as compact JSON, others replay unchanged. Clients keep a
   burst's order only by sending one assistant message per streamed run.
@@ -273,7 +281,8 @@ Responses (streaming and non-streaming alike):
 Not covered:
 
 - `/v1/completions`: unchanged; clients apply the constraints themselves.
-- The batch endpoint: vLLM 0.28 drops the bias there.
+- The batch endpoint: vLLM 0.28 drops the bias there, and a prefill returns
+  no content.
 - `/v1/messages`: vLLM fails a response whose call arguments are not valid JSON.
 - Streamed Responses `function_call` items carry vLLM's own IDs
   (`response.completed` carries `apertus_<counter>`), and with

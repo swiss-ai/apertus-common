@@ -140,6 +140,45 @@ def main() -> None:
         prompt_text[-200:],
     )
 
+    prefill = {
+        "messages": [
+            *USER,
+            {"role": "assistant", "content": "The answer", "reasoning": "hm"},
+        ],
+        "continue_final_message": True,
+        "add_generation_prompt": False,
+        "temperature": 0,
+    }
+    status, body = chat(**prefill, return_token_ids=True)
+    message = body["choices"][0]["message"] if status == 200 else {}
+    check("prefill 200", status == 200, body)
+    # The noise continues the open reply, so the response has content.
+    check("prefill continuation is content", bool(message.get("content")), message)
+    _, text = post(
+        "/detokenize", {"model": MODEL, "tokens": body.get("prompt_token_ids", [])}
+    )
+    prompt_text = text.get("prompt", "") if isinstance(text, dict) else ""
+    check(
+        "prefill prompt ends inside the reply",
+        prompt_text.endswith(
+            "<|out|>think<|hdr|>hm<|/out|><|out|>reply<|hdr|>The answer"
+        ),
+        prompt_text[-200:],
+    )
+    _, raw = chat(**prefill, stream=True)
+    events = [line[6:] for line in str(raw).splitlines() if line.startswith("data: ")]
+    streamed = "".join(
+        choice["delta"].get("content") or ""
+        for event in events
+        if event != "[DONE]"
+        for choice in json.loads(event)["choices"]
+    )
+    check(
+        "prefill stream matches",
+        streamed == message.get("content"),
+        (streamed, message),
+    )
+
     rejected = {
         "ignore_eos": {"ignore_eos": True},
         "stop": {"stop": ["x"]},
@@ -168,6 +207,20 @@ def main() -> None:
         "/v1/responses", {"model": MODEL, "input": "Hi", "max_output_tokens": 16}
     )
     check("responses 200", status == 200, body)
+
+    partial = {
+        "type": "message",
+        "id": "msg_0",
+        "role": "assistant",
+        "status": "incomplete",
+        "content": [{"type": "output_text", "text": "x", "annotations": []}],
+    }
+    status, body = post("/v1/responses", {"model": MODEL, "input": [*USER, partial]})
+    check(
+        "rejects responses prefill with 400",
+        status == 400 and "assistant prefill" in json.dumps(body),
+        (status, body),
+    )
 
     status, body = post(
         "/v1/messages",
