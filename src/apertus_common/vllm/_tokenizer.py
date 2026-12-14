@@ -29,6 +29,7 @@ from apertus_common.formats import (
     ToolAssociation,
     from_openai,
 )
+from apertus_common.model import Conversation, Reply, Think
 
 if TYPE_CHECKING:
     from vllm.entrypoints.chat_utils import ChatCompletionMessageParam
@@ -129,6 +130,42 @@ def _clean_messages(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any
     return cleaned
 
 
+def _check_ending(messages: Sequence[Mapping[str, Any]], prefill: bool) -> None:
+    """A request ends with an input message, or with a reply to continue."""
+    final = messages[-1] if messages else {}
+    if not prefill:
+        if final.get("role") == "assistant":
+            raise ValueError(
+                "Apertus 2 generates after an input message: end the conversation "
+                "with a user or tool message, or set continue_final_message to "
+                "continue an assistant reply"
+            )
+    elif not (
+        len(messages) > 1
+        and messages[-2].get("role") in {"user", "tool"}
+        and final.get("role") == "assistant"
+        and final.get("content")
+        and not final.get("tool_calls")
+    ):
+        raise ValueError(
+            "continue_final_message needs a final assistant message with content "
+            "and no tool_calls, right after a user or tool message"
+        )
+
+
+def _open_reply(conversation: Conversation) -> Conversation:
+    """Leave the final reply open for the model to continue.
+
+    A burst starts with a think, so a prefill without reasoning gets an empty one.
+    """
+    *items, reply, _wait = conversation.items
+    assert isinstance(reply, Reply)
+    if not isinstance(items[-1], Think):
+        items.append(Think(payload=""))
+    items.append(reply.model_copy(update={"open": True}))
+    return Conversation(system=conversation.system, items=tuple(items))
+
+
 def encode_chat(
     encoding: ApertusEncoding,
     messages: Sequence[Mapping[str, Any]],
@@ -137,17 +174,15 @@ def encode_chat(
     reasoning_effort: str | None = None,
     system_defaults: Mapping[str, Any] | None = None,
     enable_thinking: object = None,
+    continue_final_message: bool = False,
     tokenize: bool = True,
 ) -> list[int] | str:
     """Map OpenAI messages to an Apertus 2 conversation ending at ``<|/in|>``.
 
+    With ``continue_final_message`` it ends inside the final assistant reply.
     Invalid input raises ``ValueError``, which vLLM returns as HTTP 400.
     """
-    if messages and messages[-1].get("role") == "assistant":
-        raise ValueError(
-            "Apertus 2 generates after an input message: end the conversation "
-            "with a user or tool message (assistant prefill is unsupported)"
-        )
+    _check_ending(messages, continue_final_message)
     off = str(enable_thinking).lower() in {"false", "0"}
     if reasoning_effort not in _EFFORTS or off:
         raise ValueError(
@@ -167,9 +202,12 @@ def encode_chat(
             # Merging system and developer messages is the serving policy.
             if diagnostic.lossy and diagnostic.code != "system-merged":
                 logger.warning("apertus2 chat mapping: %s", diagnostic.message)
+        conversation = result.value
+        if continue_final_message:
+            conversation = _open_reply(conversation)
         if not tokenize:
-            return render_str(result.value)
-        return encoding.encode_conversation(result.value)
+            return render_str(conversation)
+        return encoding.encode_conversation(conversation)
     except ApertusFormatError as error:
         raise ValueError(f"Invalid Apertus 2 conversation: {error}") from error
     except (AttributeError, KeyError, TypeError) as error:
@@ -202,6 +240,7 @@ def _wrap(tokenizer: TokenizersBackend, encoding: ApertusEncoding) -> Tokenizers
                 reasoning_effort=effort,
                 system_defaults=kwargs.get("system_defaults"),
                 enable_thinking=kwargs.get("enable_thinking"),
+                continue_final_message=bool(kwargs.get("continue_final_message")),
                 tokenize=kwargs.get("tokenize", True),
             )
 

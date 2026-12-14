@@ -396,7 +396,8 @@ or unrepresentable assistant ordering. `MappingPolicy` explicitly permits
 merging system messages, merging assistant messages, omitting claims or
 `omit_loss_weights=True`; lossy
 conversions produce diagnostics. Assistant prefills have no OpenAI mapping;
-they are rendered natively as open messages.
+they are rendered natively as open messages, as the vLLM plugin does for
+`continue_final_message`.
 Native-to-OpenAI mappings reject annotated records unless weight omission is
 explicitly enabled. Native weights supplied through `from_openai(system_defaults=...)`
 are preserved on the constructed system prompt.
