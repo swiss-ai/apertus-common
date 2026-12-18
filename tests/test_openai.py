@@ -71,7 +71,10 @@ def test_request_round_trip_preserves_tools_arguments_and_external_ids() -> None
     ]
     mapped = from_openai(request, tools=tools, reasoning_effort="high")
     assert mapped.value.system is not None
-    assert mapped.value.system.thinking == Thinking.HIGH
+    # The request's reasoning_effort is the level of each user message.
+    assert [i.thinking for i in mapped.value.items if isinstance(i, User)] == [
+        Thinking.HIGH
+    ]
     assert [type(item) for item in mapped.value.items] == [
         User,
         Think,
@@ -210,10 +213,11 @@ def test_conflicting_system_sources_are_errors(kwargs: dict[str, Any]) -> None:
 def test_matching_defaults_and_explicit_values_are_accepted() -> None:
     mapped = from_openai(
         [{"role": "system", "content": "same"}],
-        reasoning_effort="high",
-        system_defaults={"thinking": Thinking.HIGH, "behavior": "same"},
+        system_defaults={"behavior": "same"},
     )
-    assert mapped.value.system == SystemPrompt(thinking=Thinking.HIGH, behavior="same")
+    assert mapped.value.system == SystemPrompt(behavior="same")
+    with pytest.raises(AdapterError):
+        from_openai([], system_defaults={"thinking": Thinking.HIGH})
 
 
 @pytest.mark.parametrize(

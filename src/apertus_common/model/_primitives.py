@@ -33,6 +33,16 @@ class Thinking(StrEnum):
     HIGH = "high"
 
 
+def _strict_thinking(value: object) -> object:
+    if not isinstance(value, str):
+        raise ValueError("thinking must be a string or Thinking value")  # noqa: TRY004
+    return value
+
+
+# A thinking level that rejects non-string input instead of coercing it.
+ThinkingSetting = Annotated[Thinking, BeforeValidator(_strict_thinking)]
+
+
 def _require_json_list(value: object) -> object:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         raise ValueError("JSON arrays must be sequences")  # noqa: TRY004

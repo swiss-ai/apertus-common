@@ -34,6 +34,7 @@ class OpenAIMessage(TypedDict, total=False):
     reasoning_content: str
     tool_calls: list[OpenAIToolCall]
     tool_call_id: str
+    reasoning_effort: str  # on a user message: the thinking level of its answer
 
 
 class OpenAIToolFunction(TypedDict):

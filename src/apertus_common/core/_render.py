@@ -17,6 +17,7 @@ from apertus_common.model import (
     OutputMessage,
     Result,
     UnknownOutput,
+    User,
     Wait,
 )
 from apertus_common.model._primitives import HeaderJsonObject
@@ -43,6 +44,8 @@ def _message_atoms(message: Message) -> Iterator[WireAtom]:
             headers["from"] = message.from_
         if message.id is not None:
             headers["id"] = message.id
+    elif isinstance(message, User):
+        headers["thinking"] = message.thinking.value
     elif isinstance(message, UnknownOutput):
         headers = _HEADER_ADAPTER.dump_python(message.headers, mode="json")
     kind = message.output_type if isinstance(message, UnknownOutput) else message.type
