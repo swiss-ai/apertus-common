@@ -108,8 +108,18 @@ class ModelBuilder[T: Model]:
     def host(self, payload: str, *, loss_weight: float | None = None) -> Self:
         return self.message(Host(payload=payload, loss_weight=loss_weight))
 
-    def user(self, payload: str, *, loss_weight: float | None = None) -> Self:
-        return self.message(User(payload=payload, loss_weight=loss_weight))
+    def user(
+        self,
+        payload: str,
+        *,
+        thinking: Thinking | str = Thinking.MEDIUM,
+        loss_weight: float | None = None,
+    ) -> Self:
+        return self.message(
+            User.model_validate(
+                {"payload": payload, "thinking": thinking, "loss_weight": loss_weight}
+            )
+        )
 
     def document(
         self,
@@ -163,8 +173,6 @@ class ModelBuilder[T: Model]:
 
     def build(self, *, check: CheckMode | CheckOptions | None = None) -> T:
         values = dict(self._values)
-        if issubclass(self._model, SystemPrompt):
-            values.setdefault("thinking", Thinking.MEDIUM)
         from apertus_common.model._base import apply_model_check
 
         if issubclass(self._model, Call) and "arguments" in values:

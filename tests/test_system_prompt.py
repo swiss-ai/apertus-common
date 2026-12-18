@@ -1,4 +1,4 @@
-"""Authoring defaults never leak into native system loading."""
+"""The system prompt carries no thinking level: user messages do."""
 
 import pytest
 from pydantic import ValidationError
@@ -6,17 +6,17 @@ from pydantic import ValidationError
 from apertus_common import SystemPrompt, Thinking, ToolSpec
 
 
-def test_thinking_required_directly_but_authoring_defaults_medium():
-    with pytest.raises(ValidationError):
-        SystemPrompt()
-    with pytest.raises(ValidationError):
-        SystemPrompt.from_json("{}")
-    assert SystemPrompt.build().thinking is Thinking.MEDIUM
-    assert SystemPrompt.builder().build().thinking is Thinking.MEDIUM
-    assert SystemPrompt(thinking="high").thinking is Thinking.HIGH
-    for value in (1, True, "max"):
+def test_system_prompt_has_no_thinking():
+    assert SystemPrompt() == SystemPrompt.build() == SystemPrompt.builder().build()
+    assert SystemPrompt.from_json("{}") == SystemPrompt()
+    assert "thinking" not in SystemPrompt.build().to_json()
+    for value in ("medium", Thinking.HIGH):
         with pytest.raises(ValidationError):
             SystemPrompt(thinking=value)
+        with pytest.raises(ValueError, match="no builder field"):
+            SystemPrompt.builder().thinking(value)
+    with pytest.raises(ValidationError):
+        SystemPrompt.from_json('{"thinking":"medium","tools":[]}')
 
 
 def test_tool_declaration_requires_description_and_preserves_schema():

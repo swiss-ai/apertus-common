@@ -145,6 +145,8 @@ def from_openai(
     policy: MappingPolicy | None = None,
 ) -> MappingResult[Conversation]:
     """Map the supported request subset without repairing or checking content."""
+    if reasoning_effort is not None and reasoning_effort not in set(Thinking):
+        raise AdapterError("system", -1, "reasoning_effort must be low, medium or high")
     policy = policy or MappingPolicy()
     ids = Associations(context)
     diagnostics: list[MappingDiagnostic] = []
@@ -174,12 +176,20 @@ def from_openai(
             items.append(Wait())
             assistant_run = False
         if role == "user":
-            _keys(message, {"role", "content"}, index)
+            # `reasoning_effort` on a user message: the thinking level of its answer,
+            # over the request-level `reasoning_effort`; neither: medium.
+            _keys(message, {"role", "content", "reasoning_effort"}, index)
+            level = message.get("reasoning_effort")
+            if level is None:
+                level = (
+                    Thinking.MEDIUM if reasoning_effort is None else reasoning_effort
+                )
             items.append(
                 _construct(
                     User,
                     index,
                     payload=_text(message.get("content"), index, diagnostics),
+                    thinking=level,
                 )
             )
         elif role == "tool":
@@ -271,20 +281,16 @@ def from_openai(
         )
         _keys(
             settings,
-            {"thinking", "behavior", "identity", "environment", "tools", "loss_weight"},
+            {"behavior", "identity", "environment", "tools", "loss_weight"},
             -1,
         )
         supplied: dict[str, object] = {}
         if leading:
             supplied["behavior"] = "\n\n".join(leading)
-        if reasoning_effort is not None:
-            supplied["thinking"] = reasoning_effort
         if tools is not None:
             supplied["tools"] = _tools(tools)
         # Validate defaults and supplied values before comparing typed meaning.
-        default_system = SystemPrompt.model_validate(
-            {"thinking": Thinking.MEDIUM, **settings}
-        )
+        default_system = SystemPrompt.model_validate(settings)
         candidate = SystemPrompt.model_validate(
             {**default_system.model_dump(), **supplied}
         )
@@ -357,6 +363,10 @@ def to_openai(
     messages: list[OpenAIMessage] = []
     diagnostics: list[MappingDiagnostic] = []
     request: OpenAIRequest = {"messages": messages}
+    # One level for all user messages: the request's reasoning_effort; else per message.
+    levels = {item.thinking for item in conversation.items if isinstance(item, User)}
+    if len(levels) == 1:
+        request["reasoning_effort"] = next(iter(levels)).value
     if conversation.system is not None:
         system = conversation.system
         diagnostic = loss_weight_diagnostic(
@@ -376,7 +386,6 @@ def to_openai(
             )
         if system.behavior is not None:
             messages.append({"role": "system", "content": system.behavior})
-        request["reasoning_effort"] = system.thinking.value
         tools: list[OpenAITool] = []
         for tool in system.tools:
             tools.append(
@@ -497,7 +506,10 @@ def to_openai(
                 diagnostics.append(diagnostic)
             after_wait = False
             if isinstance(item, User):
-                messages.append({"role": "user", "content": item.payload})
+                user: OpenAIMessage = {"role": "user", "content": item.payload}
+                if len(levels) > 1:
+                    user["reasoning_effort"] = item.thinking.value
+                messages.append(user)
             elif isinstance(item, Result):
                 association = ids.native(item.counter, item.name, index, create=False)
                 messages.append(
