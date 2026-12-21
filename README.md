@@ -85,8 +85,12 @@ if not report.ok or not report.complete:
 
 Presets are `profile`, `conversation` and `full`. Checked loading through
 `Conversation.from_json(record, check="full")` raises `ConformanceError` on
-errors or incomplete checks. `CheckContext` supplies evidence for partial
-histories; custom checkers can add application rules.
+errors or incomplete checks. For partial histories (such as incremental
+continuation segments or retained post-compaction tails), `CheckContext` and
+`HistoryCheckpoint` pass checker-only in-memory evidence (known system prompt,
+next call counter, call states, document IDs, waiting and `in_burst` state;
+never rendered, encoded or serialized) so checks do not report `Unevaluated`.
+Custom checkers can add application rules.
 
 Details: [checking and reports](docs/design.md#explicit-checking),
 [validation notebook](examples/validation_examples.ipynb).
@@ -140,8 +144,8 @@ The same flag works for `encode_items` and `encode_conversations`. Without it,
 encoding returns only IDs. Defaults are output/wait weight 1 and input/system
 weight 0; BOS and input framing always have weight 0. Weights do not change
 IDs and are returned before any training target shift. `training=True` adds
-advisory warnings for input arriving mid-output-burst or a final output without
-wait; these valid histories do not fail checking.
+an advisory warning when a history ends with output without a wait; this valid
+history does not fail checking.
 
 Details: [weight defaults and frame boundaries](docs/design.md#rendering-and-encoding),
 [training checks](docs/design.md#explicit-checking),
@@ -332,6 +336,7 @@ Details: [native input format](docs/design.md#native-models-and-storage),
 ## Documentation and examples
 
 - [docs/design.md](docs/design.md): implemented architecture and public contracts.
+- [RELEASE_NOTES.md](RELEASE_NOTES.md): pending and released changes by version.
 - `DEVELOPMENT.md` (optional, local only): development plans, decisions and
   remaining release gates; excluded from Git.
 - [AGENTS.md](AGENTS.md): contributor instructions and reference repositories.
@@ -346,9 +351,9 @@ Five executable, type-checked notebooks cover
 [parsing](examples/parsing_examples.ipynb).
 Launch them with `uv run --locked --with jupyterlab jupyter lab examples/`.
 
-The external [format specification](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/4f6f170731cfe79c226f3c777204be5e4cb69203/spec.md)
-and [Apertus 2 profile](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/4f6f170731cfe79c226f3c777204be5e4cb69203/profile/apertus_2/apertus_2.md)
-are authoritative; the verified specification baseline is `4f6f170` on `v1`.
+The external [format specification](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/75605cdfe27d4404d0b395f2b78593094624c70d/spec.md)
+and [Apertus 2 profile](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/75605cdfe27d4404d0b395f2b78593094624c70d/profile/apertus_2/apertus_2.md)
+are authoritative; the verified specification baseline is `75605cd` on `v1`.
 The [verified instruct tokenizer](https://github.com/swiss-ai/apertus-omni-tokenizer/tree/b801ff1b00d933d10bba90b0c22307157299faa7/tokenizers/Apertus_2_instruct)
 is the merged `main` revision `b801ff1` (NFC).
 

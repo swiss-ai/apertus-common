@@ -24,6 +24,7 @@ from apertus_common.model import (
     Reply,
     Result,
     SystemPrompt,
+    Think,
     ToolSpec,
     UnknownOutput,
     User,
@@ -109,7 +110,12 @@ def test_tool_lookup_is_separate_from_arguments():
 
 
 @pytest.mark.parametrize(
-    "items", [(result(),), (call(), result(name="other")), (call(), result(), result())]
+    "items",
+    [
+        (result(),),
+        (call(), Wait(), result(name="other")),
+        (call(), Wait(), result(), result()),
+    ],
 )
 def test_invalid_result_relationships(items):
     assert "conversation/result" in rules(conversation(*items).check())
@@ -145,8 +151,10 @@ def test_training_burst_advice_is_opt_in_and_advisory():
     unclosed = conversation(
         User(payload="a"),
         Reply(payload="b"),
+        Wait(),
         User(payload="c"),
         call(),
+        Wait(),
         result(),
         Reply(payload="d"),
     )
@@ -154,9 +162,7 @@ def test_training_burst_advice_is_opt_in_and_advisory():
     report = unclosed.check(checkers=checkers_for("full", training=True))
     assert report.ok and report.complete
     assert [(v.rule, v.location.item) for v in report.warnings] == [
-        ("training/input-mid-burst", 2),
-        ("training/input-mid-burst", 4),
-        ("training/final-wait", 5),
+        ("training/final-wait", 7),
     ]
     closed = conversation(
         User(payload="a"),
@@ -170,22 +176,26 @@ def test_training_burst_advice_is_opt_in_and_advisory():
         Wait(),
     )
     assert not closed.check(checkers=[TrainingChecker()]).violations
+    assert not conversation().check(checkers=[TrainingChecker()]).violations
     assert not Reply(payload="x").check(checkers=[TrainingChecker()]).violations
 
 
 def test_training_burst_advice_spans_prefix():
     prefix = conversation(User(payload="a"), Reply(payload="b"))
-    fragment = Conversation(items=[User(payload="c"), Reply(payload="d"), Wait()])
-    report = fragment.check(
+    empty_tail = Conversation().check(
         checkers=[TrainingChecker()], context=CheckContext(prefix=prefix)
     )
-    assert [(v.rule, v.location.source, v.location.item) for v in report] == [
-        ("training/input-mid-burst", "value", 0)
+    assert [(v.rule, v.location.source, v.location.item) for v in empty_tail] == [
+        ("training/final-wait", "prefix", 1)
     ]
+    closed_tail = Conversation(items=[Wait()]).check(
+        checkers=[TrainingChecker()], context=CheckContext(prefix=prefix)
+    )
+    assert not closed_tail.violations
 
 
 def test_prefix_supplies_system_counter_and_calls():
-    prefix = conversation(call())
+    prefix = conversation(call(), Wait())
     fragment = Conversation(items=[result(), call(1)])
     report = fragment.check(context=CheckContext(prefix=prefix))
     assert report.ok and report.complete
@@ -230,7 +240,7 @@ def test_checkpoint_supplies_known_state():
 
 def test_host_closures_are_explicit_never_inferred_from_prose():
     conv = conversation(
-        call(), Host(payload="NotCompleted: call 0 is closed."), result()
+        call(), Wait(), Host(payload="NotCompleted: call 0 is closed."), result()
     )
     unknown = conv.check()
     assert unknown.ok and not unknown.complete
@@ -242,7 +252,7 @@ def test_host_closures_are_explicit_never_inferred_from_prose():
     assert no_closures.ok and no_closures.complete
     known = conv.check(
         context=CheckContext(
-            host_closures=(HostClosure(item=1, counter=0, name="weather"),)
+            host_closures=(HostClosure(item=2, counter=0, name="weather"),)
         )
     )
     assert "conversation/result" in rules(known)
@@ -438,3 +448,273 @@ def test_wait_after_wait_requires_input():
         context=CheckContext(history="partial")
     )
     assert fragment.ok and not fragment.complete
+
+
+@pytest.mark.parametrize(
+    "output,following",
+    [
+        (Think(payload="t"), User(payload="u")),
+        (Reply(payload="r"), Host(payload="h")),
+        (Claim(payload="c"), Document(payload="d", from_="user", id="d1")),
+        (call(), result()),
+    ],
+)
+def test_mid_burst_input_is_conversation_wait_error(output, following):
+    report = conversation(output, following).check(
+        context=CheckContext(host_closures=()) if isinstance(following, Host) else None
+    )
+    assert [(e.rule, e.location.item) for e in report.errors] == [
+        ("conversation/wait", 1)
+    ]
+    assert report.complete
+
+
+def test_mid_burst_input_across_prefix_and_state_resets():
+    prefix = conversation(Reply(payload="a"))
+    across = Conversation(items=[User(payload="b")]).check(
+        context=CheckContext(prefix=prefix)
+    )
+    assert [(e.rule, e.location.source, e.location.item) for e in across.errors] == [
+        ("conversation/wait", "value", 0)
+    ]
+    # A mid-burst input starts a new input block and resets reply_seen.
+    report = conversation(
+        Reply(payload="a"), User(payload="b"), Host(payload="c"), Claim(payload="d")
+    ).check(context=CheckContext(host_closures=()))
+    assert [(e.rule, e.location.item) for e in report.errors] == [
+        ("conversation/wait", 1),
+        ("conversation/input-order", 2),
+    ]
+    assert not report.warnings
+
+
+def test_checkpoint_in_burst_validation_and_transitions():
+    with pytest.raises(ValueError, match="in_burst"):
+        HistoryCheckpoint(in_burst=1)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="waiting and in_burst"):
+        HistoryCheckpoint(waiting=True, in_burst=True)
+
+    sys = SystemPrompt.build(tools=[tool()])
+    # waiting=True implies in_burst=False and input_rank=0.
+    after_wait = CheckContext(
+        history="partial",
+        checkpoint=HistoryCheckpoint(
+            system=sys,
+            next_call_counter=1,
+            calls=(CallState(0, "weather"),),
+            document_ids=frozenset(),
+            waiting=True,
+        ),
+        host_closures=(),
+    )
+    ordered = Conversation(
+        items=[
+            Host(payload="h"),
+            result(),
+            Document(payload="d", from_="user", id="d1"),
+            User(payload="u"),
+        ]
+    ).check(context=after_wait)
+    assert ordered.ok and ordered.complete
+
+    # in_burst=True (with waiting=False or waiting=None) rejects immediate input
+    # without cascading an input-order error, and permits continuing output.
+    for waiting_flag in (False, None):
+        mid = CheckContext(
+            history="partial",
+            checkpoint=HistoryCheckpoint(
+                system=sys,
+                next_call_counter=1,
+                calls=(CallState(0, "weather"),),
+                document_ids=frozenset(),
+                waiting=waiting_flag,
+                in_burst=True,
+            ),
+        )
+        mid_input = Conversation(items=[result()]).check(context=mid)
+        assert [(e.rule, e.location.item) for e in mid_input.errors] == [
+            ("conversation/wait", 0)
+        ]
+        assert mid_input.complete
+        mid_output = Conversation(items=[Reply(payload="done"), Wait()]).check(
+            context=mid
+        )
+        assert mid_output.ok and mid_output.complete
+
+    # waiting=False, in_burst=False means an input block may already be in progress.
+    in_inputs = CheckContext(
+        history="partial",
+        checkpoint=HistoryCheckpoint(
+            system=sys,
+            next_call_counter=0,
+            calls=(),
+            document_ids=frozenset(),
+            waiting=False,
+            in_burst=False,
+        ),
+        host_closures=(),
+    )
+    user_only = Conversation(items=[User(payload="u")]).check(context=in_inputs)
+    assert user_only.ok and user_only.complete
+    host_only = Conversation(items=[Host(payload="h")]).check(context=in_inputs)
+    assert host_only.ok and not host_only.complete
+    assert [(u.rule, u.location.item) for u in host_only.unevaluated] == [
+        ("conversation/input-order", 0)
+    ]
+    user_then_host = Conversation(items=[User(payload="u"), Host(payload="h")]).check(
+        context=in_inputs
+    )
+    assert [(e.rule, e.location.item) for e in user_then_host.errors] == [
+        ("conversation/input-order", 1)
+    ]
+    assert user_then_host.complete
+
+    # waiting=None, in_burst=False rules out mid-burst input while leaving
+    # waiting state and earlier input-block order unknown.
+    not_in_burst = CheckContext(
+        history="partial",
+        checkpoint=HistoryCheckpoint(
+            system=sys,
+            next_call_counter=0,
+            calls=(),
+            document_ids=frozenset(),
+            waiting=None,
+            in_burst=False,
+        ),
+        host_closures=(),
+    )
+    host_not_burst = Conversation(items=[Host(payload="h")]).check(context=not_in_burst)
+    assert host_not_burst.ok
+    assert [(u.rule, u.location.item) for u in host_not_burst.unevaluated] == [
+        ("conversation/input-order", 0)
+    ]
+    user_not_burst = Conversation(items=[User(payload="u")]).check(context=not_in_burst)
+    assert user_not_burst.ok and user_not_burst.complete
+    for trailing in (Reply(payload="r"), Wait()):
+        out_not_burst = Conversation(items=[trailing]).check(context=not_in_burst)
+        assert out_not_burst.ok
+        assert [(u.rule, u.location.item) for u in out_not_burst.unevaluated] == [
+            ("conversation/wait", 0)
+        ]
+
+    # waiting=False, in_burst=None leaves both burst and input-order state unknown.
+    unknown_burst = CheckContext(
+        history="partial",
+        checkpoint=HistoryCheckpoint(
+            system=sys,
+            next_call_counter=0,
+            calls=(),
+            document_ids=frozenset(),
+            waiting=False,
+        ),
+        host_closures=(),
+    )
+    host_unknown = Conversation(items=[Host(payload="h")]).check(context=unknown_burst)
+    assert host_unknown.ok
+    assert [(u.rule, u.location.item) for u in host_unknown.unevaluated] == [
+        ("conversation/wait", 0),
+        ("conversation/input-order", 0),
+    ]
+    user_unknown = Conversation(items=[User(payload="u")]).check(context=unknown_burst)
+    assert user_unknown.ok
+    assert [(u.rule, u.location.item) for u in user_unknown.unevaluated] == [
+        ("conversation/wait", 0)
+    ]
+
+
+def test_input_delivery_order_valid_and_resets_across_bursts():
+    valid = conversation(
+        Host(payload="h0"),
+        Document(payload="d0", from_="user", id="d0"),
+        User(payload="u0"),
+        call(0),
+        call(1),
+        Wait(),
+        Host(payload="h1"),
+        Host(payload="h2"),
+        result(1),
+        result(0),
+        Document(payload="d1", from_="retriever", id="d1"),
+        Document(payload="d2", from_="retriever", id="d2"),
+        User(payload="u1"),
+        User(payload="u2"),
+        Reply(payload="done"),
+        Wait(),
+    )
+    report = valid.check(context=CheckContext(host_closures=()))
+    assert report.ok and report.complete
+
+
+@pytest.mark.parametrize(
+    "first_kind,second_kind",
+    [
+        ("result", "host"),
+        ("document", "host"),
+        ("document", "result"),
+        ("user", "host"),
+        ("user", "result"),
+        ("user", "document"),
+    ],
+)
+def test_input_delivery_order_rejects_every_out_of_order_pair(first_kind, second_kind):
+    def make(kind):
+        if kind == "host":
+            return Host(payload="h")
+        if kind == "result":
+            return result(0)
+        if kind == "document":
+            return Document(payload="d", from_="user", id="d1")
+        return User(payload="u")
+
+    items = [call(0), Wait(), make(first_kind), make(second_kind)]
+    report = conversation(*items).check(context=CheckContext(host_closures=()))
+    assert [(e.rule, e.location.item) for e in report.errors] == [
+        ("conversation/input-order", 3)
+    ]
+    assert report.complete
+
+
+def test_input_delivery_order_high_watermark_prefix_and_partial():
+    # High watermark stays at user (4), so both host (1) and document (3) fail.
+    waterfall = conversation(
+        User(payload="u"),
+        Host(payload="h"),
+        Document(payload="d", from_="user", id="d1"),
+    ).check(context=CheckContext(host_closures=()))
+    assert [(e.rule, e.location.item) for e in waterfall.errors] == [
+        ("conversation/input-order", 1),
+        ("conversation/input-order", 2),
+    ]
+
+    # Order spans prefix -> value.
+    prefix = conversation(User(payload="u"))
+    across = Conversation(items=[Host(payload="h")]).check(
+        context=CheckContext(prefix=prefix, host_closures=())
+    )
+    assert [(e.rule, e.location.source, e.location.item) for e in across.errors] == [
+        ("conversation/input-order", "value", 0)
+    ]
+
+    # Partial fragment without checkpoint: earlier inputs unknown for rank < 4,
+    # while later out-of-order inputs inside the fragment are still caught.
+    partial_doc = conversation(
+        Document(payload="d", from_="user", id="d1"),
+        Host(payload="h"),
+    ).check(context=CheckContext(history="partial", host_closures=()))
+    assert [(e.rule, e.location.item) for e in partial_doc.errors] == [
+        ("conversation/input-order", 1)
+    ]
+    assert {u.rule for u in partial_doc.unevaluated} >= {
+        "conversation/wait",
+        "conversation/input-order",
+    }
+
+    partial_user = conversation(
+        User(payload="u"),
+        Document(payload="d", from_="user", id="d1"),
+    ).check(context=CheckContext(history="partial"))
+    assert [(e.rule, e.location.item) for e in partial_user.errors] == [
+        ("conversation/input-order", 1)
+    ]
+    assert "conversation/input-order" not in {u.rule for u in partial_user.unevaluated}
+    assert "conversation/wait" in {u.rule for u in partial_user.unevaluated}

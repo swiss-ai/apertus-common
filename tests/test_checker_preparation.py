@@ -137,26 +137,32 @@ def test_hosts_only_make_preceding_pending_calls_uncertain():
         system=SystemPrompt.build(tools=[tool]),
         items=[
             Call(name="tool", counter=0, payload="{}"),
+            Wait(),
             Host(payload="notice"),
             Host(payload="another"),
             Call(name="tool", counter=1, payload="{}"),
+            Wait(),
             Result(name="tool", counter=1, payload="done"),
             Result(name="tool", counter=0, payload="done"),
+            Reply(payload="ok"),
+            Wait(),
             Host(payload="all closed"),
         ],
     )
     report = conv.check()
     assert report.ok
     assert [(v.rule, v.location.item) for v in report.unevaluated] == [
-        ("conversation/host-closure", 1),
         ("conversation/host-closure", 2),
-        ("conversation/result", 5),
+        ("conversation/host-closure", 3),
+        ("conversation/result", 7),
     ]
     # Pending state supplied by a checkpoint is tracked in the same way.
     fragment = Conversation(
         items=[
             Host(payload="notice"),
             Result(name="tool", counter=0, payload="done"),
+            Reply(payload="ok"),
+            Wait(),
             Host(payload="closed"),
         ]
     )
@@ -166,12 +172,12 @@ def test_hosts_only_make_preceding_pending_calls_uncertain():
             system=SystemPrompt.build(tools=[tool]),
             next_call_counter=1,
             calls=(CallState(0, "tool"),),
-            waiting=False,
+            waiting=True,
         ),
     )
-    assert [
-        (v.rule, v.location.item) for v in fragment.check(context=context).unevaluated
-    ] == [
+    fragment_report = fragment.check(context=context)
+    assert fragment_report.ok
+    assert [(v.rule, v.location.item) for v in fragment_report.unevaluated] == [
         ("conversation/host-closure", 0),
         ("conversation/result", 1),
     ]

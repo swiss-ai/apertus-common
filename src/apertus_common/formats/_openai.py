@@ -481,7 +481,7 @@ def to_openai(
                     raise AdapterError(
                         "item",
                         index,
-                        "interleaved input before wait requires merging policy",
+                        "unclosed assistant burst before input requires merging policy",
                     )
                 diagnostics.append(
                     MappingDiagnostic(

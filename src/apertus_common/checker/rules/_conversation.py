@@ -22,6 +22,18 @@ from apertus_common.model import (
 )
 
 
+# Category delivery order within an input block. Within-category FIFO ordering
+# is a harness requirement and training assumption, not checked by this library.
+def _input_rank(item: InputMessage) -> int:
+    if isinstance(item, Host):
+        return 1
+    if isinstance(item, Result):
+        return 2
+    if isinstance(item, Document):
+        return 3
+    return 4
+
+
 class ConversationChecker(ViewChecker):
     rules: ClassVar[tuple[Rule, ...]] = (
         Rule("conversation/system", "complete histories have a system prompt"),
@@ -40,7 +52,11 @@ class ConversationChecker(ViewChecker):
         Rule("conversation/document-id", "document IDs are unique across the history"),
         Rule(
             "conversation/wait",
-            "output or another wait after a wait requires intervening input",
+            "inputs enter only before the first burst or after wait; output or wait after wait requires input",
+        ),
+        Rule(
+            "conversation/input-order",
+            "inputs within an input block follow delivery order (host, result, document, user)",
         ),
         Rule(
             "conversation/claim-placement",
@@ -83,7 +99,26 @@ class ConversationChecker(ViewChecker):
         documents_known = complete or (
             checkpoint is not None and checkpoint.document_ids is not None
         )
-        waiting = checkpoint.waiting if checkpoint else (False if complete else None)
+        if complete:
+            waiting: bool | None = False
+            in_burst: bool | None = False
+            input_rank: int | None = 0
+        elif checkpoint is None:
+            waiting = None
+            in_burst = None
+            input_rank = None
+        elif checkpoint.waiting is True:
+            waiting = True
+            in_burst = False
+            input_rank = 0
+        elif checkpoint.in_burst is True:
+            waiting = False
+            in_burst = True
+            input_rank = 0
+        else:
+            waiting = checkpoint.waiting
+            in_burst = checkpoint.in_burst
+            input_rank = None
         reply_seen = False
         closure_uncertain: set[int] = set()
         pending = {
@@ -111,10 +146,45 @@ class ConversationChecker(ViewChecker):
                         "waiting state before this fragment is unavailable",
                     )
                 waiting = True
+                in_burst = False
                 reply_seen = False
+                input_rank = 0
                 continue
             if isinstance(item, InputMessage):
+                rank = _input_rank(item)
+                if in_burst is True:
+                    yield self.violation(
+                        "conversation/wait",
+                        location,
+                        "input follows output without a wait",
+                    )
+                    input_rank = rank
+                else:
+                    if in_burst is None:
+                        yield Unevaluated(
+                            "conversation/wait",
+                            location,
+                            "burst state before this fragment is unavailable",
+                        )
+                    if input_rank is None:
+                        if rank < 4:
+                            yield Unevaluated(
+                                "conversation/input-order",
+                                location,
+                                "earlier input in this block before this fragment is unavailable",
+                            )
+                        input_rank = rank
+                    elif rank < input_rank:
+                        yield self.violation(
+                            "conversation/input-order",
+                            location,
+                            f"{item.type} appears after a later-ordered input in the same input block",
+                        )
+                    else:
+                        input_rank = rank
                 waiting = False
+                in_burst = False
+                reply_seen = False
             elif isinstance(item, OutputMessage):
                 if waiting is True:
                     yield self.violation(
@@ -129,6 +199,8 @@ class ConversationChecker(ViewChecker):
                         "waiting state before this fragment is unavailable",
                     )
                 waiting = False
+                in_burst = True
+                input_rank = 0
             if isinstance(item, Reply):
                 reply_seen = True
             elif isinstance(item, Claim) and reply_seen:

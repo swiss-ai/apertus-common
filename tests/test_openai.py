@@ -348,19 +348,25 @@ def test_history_splits_supported_segments_without_losing_message_order() -> Non
 
 
 @pytest.mark.parametrize(
-    "items",
+    "items,message",
     [
-        [Wait()],
-        [Reply(payload="a")],
-        [Reply(payload="a"), User(payload="queued"), Reply(payload="b"), Wait()],
-        [Reply(payload="a"), Wait(), Reply(payload="b"), Wait()],
+        ([Wait()], "bare/consecutive wait"),
+        ([Reply(payload="a")], "unfinished assistant burst"),
+        (
+            [Reply(payload="a"), User(payload="queued"), Reply(payload="b"), Wait()],
+            "unclosed assistant burst before input requires merging policy",
+        ),
+        (
+            [Reply(payload="a"), Wait(), Reply(payload="b"), Wait()],
+            "consecutive assistant bursts",
+        ),
     ],
 )
 def test_unrepresentable_history_boundaries_require_explicit_policy(
-    items: list[Any],
+    items: list[Any], message: str
 ) -> None:
     native = Conversation(items=items)
-    with pytest.raises(AdapterError):
+    with pytest.raises(AdapterError, match=message):
         to_openai(native)
     mapped = to_openai(native, policy=MappingPolicy(merge_assistant_messages=True))
     assert any(d.lossy for d in mapped.diagnostics)
