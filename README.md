@@ -351,9 +351,9 @@ Five executable, type-checked notebooks cover
 [parsing](examples/parsing_examples.ipynb).
 Launch them with `uv run --locked --with jupyterlab jupyter lab examples/`.
 
-The external [format specification](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/4f6f170731cfe79c226f3c777204be5e4cb69203/spec.md)
-and [Apertus 2 profile](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/4f6f170731cfe79c226f3c777204be5e4cb69203/profile/apertus_2/apertus_2.md)
-are authoritative; the verified specification baseline is `4f6f170` on `v1`.
+The external [format specification](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/75605cdfe27d4404d0b395f2b78593094624c70d/spec.md)
+and [Apertus 2 profile](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/75605cdfe27d4404d0b395f2b78593094624c70d/profile/apertus_2/apertus_2.md)
+are authoritative; the verified specification baseline is `75605cd` on `v1`.
 The [verified instruct tokenizer](https://github.com/swiss-ai/apertus-omni-tokenizer/tree/b801ff1b00d933d10bba90b0c22307157299faa7/tokenizers/Apertus_2_instruct)
 is the merged `main` revision `b801ff1` (NFC).
 

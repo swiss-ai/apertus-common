@@ -1,12 +1,9 @@
 # Implemented design
 
 `apertus-common` implements the text-only Apertus 2 profile at specification
-revision [`4f6f170731cfe79c226f3c777204be5e4cb69203`](https://github.com/swiss-ai/apertus-2-format-spec-proposal/tree/4f6f170731cfe79c226f3c777204be5e4cb69203)
-on `v1`, aligned with the paired `v1` profile update restricting input delivery
-to initial and post-wait boundaries and requiring input-block delivery order (`host`,
-`result`, `document`, `user`). The external format and profile are authoritative.
-Scope, integration plans and remaining release gates live in the optional
-local-only `DEVELOPMENT.md`.
+revision [`75605cdfe27d4404d0b395f2b78593094624c70d`](https://github.com/swiss-ai/apertus-2-format-spec-proposal/tree/75605cdfe27d4404d0b395f2b78593094624c70d)
+on `v1`. The external format and profile are authoritative. Scope, integration
+plans and remaining release gates live in the optional local-only `DEVELOPMENT.md`.
 
 ## Architecture
 
@@ -44,7 +41,7 @@ class; direction is not a constructor field or serialized metadata.
 Output messages also take an in-memory `open` flag, described in
 [open output messages](#open-output-messages).
 
-History retention follows the [profile's memory policy](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/4f6f170731cfe79c226f3c777204be5e4cb69203/profile/apertus_2/apertus_2.md#context-and-memory-policy).
+History retention follows the [profile's memory policy](https://github.com/swiss-ai/apertus-2-format-spec-proposal/blob/75605cdfe27d4404d0b395f2b78593094624c70d/profile/apertus_2/apertus_2.md#context-and-memory-policy).
 The library preserves supplied messages, including zero-loss thinking; the harness
 owns retention and announced compaction. Partial-history checking cannot detect
 messages already removed by the caller.
