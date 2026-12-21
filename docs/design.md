@@ -183,15 +183,18 @@ cannot reuse this cache. Host checking tracks pending calls incrementally.
 `CheckContext` carries complete/partial history, an optional preceding
 conversation, checkpoint and explicit host closures. Every document requires
 `from` and `id`, and a complete history requires a system prompt.
-`HistoryCheckpoint` requires `CheckContext(history="partial", ...)` and supplies
-known system, next call counter, call states, document IDs, waiting state and
-`in_burst` state before a retained segment; `waiting=True` and `in_burst=True`
-cannot both be set. `None` means unknown;
-empty collections mean known empty. Complete histories start at counter zero.
-Partial histories evaluate observable facts and report absent evidence as
-unevaluated. `HostClosure` identifies a host item's closure of a particular
-call; host prose is never interpreted. Reports locate findings in the value,
-prefix or checkpoint. No checker mutates these inputs.
+`HistoryCheckpoint` is checker-only in-memory evidence (never rendered, encoded
+or serialized) for validating partial histories such as incremental continuation
+segments or retained post-compaction tails whose earlier turns were dropped. It
+requires `CheckContext(history="partial", ...)` and supplies known system
+prompt, next call counter, call states, document IDs, waiting state and
+`in_burst` state before the retained segment so checks do not report
+`Unevaluated`; `waiting=True` and `in_burst=True` cannot both be set. `None`
+means unknown; empty collections mean known empty. Complete histories start at
+counter zero. Partial histories evaluate observable facts and report absent
+evidence as `Unevaluated`. `HostClosure` identifies a host item's closure of a
+particular call; host prose is never interpreted. Reports locate findings in the
+value, prefix or checkpoint. No checker mutates these inputs.
 
 Pending calls and unfinished conversations are allowed. Inputs enter only before
 the first burst or after a wait (`conversation/wait`), and after a wait further

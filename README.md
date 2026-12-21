@@ -85,8 +85,12 @@ if not report.ok or not report.complete:
 
 Presets are `profile`, `conversation` and `full`. Checked loading through
 `Conversation.from_json(record, check="full")` raises `ConformanceError` on
-errors or incomplete checks. `CheckContext` supplies evidence for partial
-histories; custom checkers can add application rules.
+errors or incomplete checks. For partial histories (such as incremental
+continuation segments or retained post-compaction tails), `CheckContext` and
+`HistoryCheckpoint` pass checker-only in-memory evidence (known system prompt,
+next call counter, call states, document IDs, waiting and `in_burst` state;
+never rendered, encoded or serialized) so checks do not report `Unevaluated`.
+Custom checkers can add application rules.
 
 Details: [checking and reports](docs/design.md#explicit-checking),
 [validation notebook](examples/validation_examples.ipynb).
@@ -332,6 +336,7 @@ Details: [native input format](docs/design.md#native-models-and-storage),
 ## Documentation and examples
 
 - [docs/design.md](docs/design.md): implemented architecture and public contracts.
+- [RELEASE_NOTES.md](RELEASE_NOTES.md): pending and released changes by version.
 - `DEVELOPMENT.md` (optional, local only): development plans, decisions and
   remaining release gates; excluded from Git.
 - [AGENTS.md](AGENTS.md): contributor instructions and reference repositories.
