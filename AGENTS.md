@@ -23,14 +23,16 @@ gates are tracked in DEVELOPMENT.md.
   (in a checkout, `origin/v1`; a local `v1` branch may be stale).
   The implemented revision is recorded in `docs/design.md`. This repository is a
   read-only source of truth; raise conflicts instead of silently deviating.
-- Tokenizer repository:
-  [swiss-ai/apertus-omni-tokenizer](https://github.com/swiss-ai/apertus-omni-tokenizer).
-  The [verified instruct baseline](https://github.com/swiss-ai/apertus-omni-tokenizer/tree/b801ff1b00d933d10bba90b0c22307157299faa7/tokenizers/Apertus_2_instruct)
-  is merged on `main` at `b801ff1`. Check upstream `main` and
-  `omnitok/registry.py` for suitable updates; select and record the revision
-  matching the model/profile. Loader requirements are in `docs/design.md`;
-  source revisions/checksums are not enforced. Consume artifacts through
-  `load_encoding`; never vendor or hand-edit tokenizer files here.
+- Tokenizer repository: [apertus-omni-tokenizer](https://github.com/swiss-ai/apertus-omni-tokenizer)
+  (Python package `omnitok`). It holds each model's
+  canonical tokenizer files (`tokenizers/<name>/`), the recipes and registry
+  that build them (`omnitok/registry.py`) and checksums (`validation/<name>.md5`).
+  The verified instruct baseline is recorded in README.md and
+  `docs/design.md` (and pinned once in CI). Check upstream `main` and the registry for
+  suitable updates; select and record the revision matching the model/profile.
+  Loader requirements are in `docs/design.md`; source revisions/checksums are
+  not enforced. Consume artifacts through `load_encoding`; never vendor or
+  hand-edit tokenizer files here.
 - Framework integrations: [swiss-ai/transformers](https://github.com/swiss-ai/transformers)
   and [swiss-ai/vllm](https://github.com/swiss-ai/vllm); status and open
   findings are in DEVELOPMENT.md.

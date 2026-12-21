@@ -26,7 +26,7 @@ jobs:
       matrix:
         python-version: ["3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -37,19 +37,23 @@ jobs:
         run: make lint
       - name: Types
         run: make typecheck
-      - name: Examples
-        run: make examples
       - name: Tests
         run: make test
-      - uses: actions/checkout@v4
+      - name: Built distribution
+        run: make check-dist
+      - uses: actions/checkout@v7
         with:
           repository: swiss-ai/apertus-omni-tokenizer
           ref: ${{ env.TOKENIZER_REF }}
           path: omnitok
+      - name: Examples
+        run: make examples APERTUS_ENCODING=omnitok/tokenizers/Apertus_2_instruct
       - name: Tokenizer artifact
         run: make check-artifact APERTUS_ENCODING=omnitok/tokenizers/Apertus_2_instruct
-      - name: Built distribution
-        run: make check-dist
+      - name: Harness example
+        run: make harness APERTUS_ENCODING=omnitok/tokenizers/Apertus_2_instruct
+      - name: Data preparation example
+        run: make prepare APERTUS_ENCODING=omnitok/tokenizers/Apertus_2_instruct
 
   # vLLM plugin on stock vLLM 0.28, CPU only: unit tests, then the end-to-end
   # smoke test against a tiny random-weight model. The image runs Python 3.12,
@@ -65,8 +69,8 @@ jobs:
       APERTUS_ENCODING: omnitok/tokenizers/Apertus_2_instruct
       VLLM_CPU_KVCACHE_SPACE: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: swiss-ai/apertus-omni-tokenizer
           ref: ${{ env.TOKENIZER_REF }}
@@ -81,4 +85,5 @@ jobs:
           vllm serve /tmp/tiny --served-model-name tiny --tokenizer-mode apertus2 \
             --reasoning-parser apertus2 --enable-auto-tool-choice \
             --tool-call-parser apertus2 --max-model-len 2048 --dtype bfloat16 &
-          python tests/vllm_plugin/e2e/smoke.py --wait 600
+          SERVER_PID=$!
+          python tests/vllm_plugin/e2e/smoke.py --wait 600 --server-pid "$SERVER_PID"
