@@ -9,3 +9,7 @@ dist/
 .idea/
 /DEVELOPMENT.md
 /.claude/
+
+# Machine-specific agent notes
+CLAUDE.local.md
+AGENTS.override.md

@@ -31,14 +31,20 @@ build-backend = "hatchling.build"
 packages = ["src/apertus_common"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/.claude/**", "/AGENTS.md", "/CLAUDE.md"]
+exclude = [
+    "/.claude/**",
+    "/AGENTS.md",
+    "/AGENTS.override.md",
+    "/CLAUDE.local.md",
+    "/CLAUDE.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["src", "scripts"]
+files = ["src", "scripts", "examples/prepare_data.py"]
 # The vLLM integration is typed against vLLM, which the dev environment cannot
 # install (Linux-only wheels); it is checked by its tests in a vLLM container.
 exclude = ["src/apertus_common/vllm/"]
@@ -49,7 +55,7 @@ init_forbid_extra = true
 init_typed = true
 
 [tool.pyright]
-include = ["src", "scripts"]
+include = ["src", "scripts", "examples/prepare_data.py"]
 exclude = ["src/apertus_common/vllm"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"

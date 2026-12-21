@@ -3,19 +3,27 @@
 Serves the tiny random model from ``make_tiny_model.py`` (see ``run.sh``), so
 generations are noise: the checks cover plugin loading, request guards,
 prompt rendering and the response shape on the chat, Responses and Anthropic
-endpoints. Usage: python smoke.py [--wait SECONDS] [base_url]
+endpoints. Usage: python smoke.py [--wait SECONDS] [--server-pid PID] [base_url]
 """
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 ARGS = argparse.ArgumentParser()
 ARGS.add_argument("base_url", nargs="?", default="http://localhost:8000")
 ARGS.add_argument("--wait", type=float, default=0, help="seconds to wait for /health")
+ARGS.add_argument(
+    "--server-pid",
+    type=int,
+    default=None,
+    help="optional server PID to monitor while waiting for /health",
+)
 OPTIONS = ARGS.parse_args()
 BASE = OPTIONS.base_url
 MODEL = "tiny"
@@ -70,12 +78,32 @@ def no_glyphs(*texts: str | None) -> bool:
     return all("<|" not in (text or "") for text in texts)
 
 
-def wait_for_server(seconds: float) -> None:
+def server_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    stat_path = Path(f"/proc/{pid}/stat")
+    try:
+        stat = stat_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return not Path("/proc").is_dir()
+    except OSError:
+        return True
+    after_comm = stat.rsplit(")", 1)[-1].split()
+    return not after_comm or after_comm[0] != "Z"
+
+
+def wait_for_server(seconds: float, server_pid: int | None = None) -> None:
     deadline = time.monotonic() + seconds
     while True:
         try:
             urllib.request.urlopen(BASE + "/health", timeout=5)
         except OSError:
+            if server_pid is not None and not server_alive(server_pid):
+                sys.exit(f"server process {server_pid} exited before becoming ready")
             if time.monotonic() > deadline:
                 sys.exit("server not ready")
             time.sleep(5)
@@ -84,7 +112,7 @@ def wait_for_server(seconds: float) -> None:
 
 
 def main() -> None:
-    wait_for_server(OPTIONS.wait)
+    wait_for_server(OPTIONS.wait, OPTIONS.server_pid)
     status, body = chat(return_token_ids=True, tools=TOOLS)
     message = body["choices"][0]["message"] if status == 200 else {}
     check("chat 200", status == 200, body)

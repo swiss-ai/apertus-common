@@ -27,7 +27,13 @@ def check_artifacts(wheel: Path, source: Path) -> None:
         for member in archive.getnames():
             parts = Path(member).parts
             assert ".claude" not in parts
-            assert parts[-1] not in {"AGENTS.md", "CLAUDE.md", "DEVELOPMENT.md"}
+            assert parts[-1] not in {
+                "AGENTS.md",
+                "AGENTS.override.md",
+                "CLAUDE.local.md",
+                "CLAUDE.md",
+                "DEVELOPMENT.md",
+            }
 
 
 def smoke(hf: bool) -> None:
