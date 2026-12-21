@@ -22,6 +22,8 @@ from apertus_common.model import (
 )
 
 
+# Category delivery order within an input block. Within-category FIFO ordering
+# is a harness requirement and training assumption, not checked by this library.
 def _input_rank(item: InputMessage) -> int:
     if isinstance(item, Host):
         return 1

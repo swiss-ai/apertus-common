@@ -196,8 +196,11 @@ prefix or checkpoint. No checker mutates these inputs.
 Pending calls and unfinished conversations are allowed. Inputs enter only before
 the first burst or after a wait (`conversation/wait`), and after a wait further
 output or another wait requires input. Within an input block, inputs follow the
-delivery order `host`, `result`, `document`, `user` (`conversation/input-order`);
-FIFO order within each category remains a harness responsibility.
+category delivery order `host`, `result`, `document`, `user`
+(`conversation/input-order`). Within-category FIFO ordering is a harness
+requirement and training assumption, not covered by this library: transcripts
+carry no arrival timestamps and parallel tool results may arrive out of
+call-counter order.
 
 `training=True` appends `TrainingChecker` to any preset; modes never include it.
 It warns with `training/final-wait` when the observed history, including a
