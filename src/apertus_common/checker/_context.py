@@ -41,6 +41,7 @@ class HistoryCheckpoint:
     calls: tuple[CallState, ...] | None = None
     document_ids: frozenset[str] | None = None
     waiting: bool | None = None
+    in_burst: bool | None = None
 
     def __post_init__(self) -> None:
         if self.next_call_counter is not None and (
@@ -64,6 +65,10 @@ class HistoryCheckpoint:
                 raise ValueError("checkpoint document IDs must be nonempty strings")
         if self.waiting is not None and type(self.waiting) is not bool:
             raise ValueError("checkpoint waiting must be a boolean or None")
+        if self.in_burst is not None and type(self.in_burst) is not bool:
+            raise ValueError("checkpoint in_burst must be a boolean or None")
+        if self.waiting is True and self.in_burst is True:
+            raise ValueError("checkpoint cannot be both waiting and in_burst")
 
 
 @dataclass(frozen=True, slots=True)

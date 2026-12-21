@@ -2,8 +2,11 @@
 
 `apertus-common` implements the text-only Apertus 2 profile at specification
 revision [`4f6f170731cfe79c226f3c777204be5e4cb69203`](https://github.com/swiss-ai/apertus-2-format-spec-proposal/tree/4f6f170731cfe79c226f3c777204be5e4cb69203)
-on `v1`. The external format and profile are authoritative. Scope, integration
-plans and remaining release gates live in the optional local-only `DEVELOPMENT.md`.
+on `v1`, aligned with the paired `v1` profile update restricting input delivery
+to initial and post-wait boundaries and requiring input-block delivery order (`host`,
+`result`, `document`, `user`). The external format and profile are authoritative.
+Scope, integration plans and remaining release gates live in the optional
+local-only `DEVELOPMENT.md`.
 
 ## Architecture
 
@@ -146,11 +149,11 @@ check the selected data explicitly before encoding it.
 `ConformanceReport`. Conversations default to `full`; other models default to
 `profile`. An explicit checker sequence replaces the preset.
 
-| Mode           | Checks                                                                                                     |
-|----------------|------------------------------------------------------------------------------------------------------------|
-| `profile`      | Known types, closed outputs, nonnegative counters, document provenance, tool declarations                  |
-| `conversation` | Profile checks plus system presence, call/result history, waits, document IDs and advisory claim placement |
-| `full`         | Conversation checks plus argument JSON and declared schemas                                                |
+| Mode           | Checks                                                                                                                      |
+|----------------|-----------------------------------------------------------------------------------------------------------------------------|
+| `profile`      | Known types, closed outputs, nonnegative counters, document provenance, tool declarations                                   |
+| `conversation` | Profile checks plus system presence, call/result history, waits, input delivery order, document IDs and advisory claim placement |
+| `full`         | Conversation checks plus argument JSON and declared schemas                                                                 |
 
 `checkers_for(mode, allow_loss_weights=False, training=False)` exposes the presets;
 `rule_table()` and `make rules` list all stable rule IDs, including opt-in
@@ -181,26 +184,29 @@ cannot reuse this cache. Host checking tracks pending calls incrementally.
 conversation, checkpoint and explicit host closures. Every document requires
 `from` and `id`, and a complete history requires a system prompt.
 `HistoryCheckpoint` requires `CheckContext(history="partial", ...)` and supplies
-known system, next call counter, call states, document IDs and waiting state
-before a retained segment. `None` means unknown;
+known system, next call counter, call states, document IDs, waiting state and
+`in_burst` state before a retained segment; `waiting=True` and `in_burst=True`
+cannot both be set. `None` means unknown;
 empty collections mean known empty. Complete histories start at counter zero.
 Partial histories evaluate observable facts and report absent evidence as
 unevaluated. `HostClosure` identifies a host item's closure of a particular
 call; host prose is never interpreted. Reports locate findings in the value,
 prefix or checkpoint. No checker mutates these inputs.
 
-Pending calls and unfinished conversations are allowed. After a wait, further
-output or another wait requires input.
+Pending calls and unfinished conversations are allowed. Inputs enter only before
+the first burst or after a wait (`conversation/wait`), and after a wait further
+output or another wait requires input. Within an input block, inputs follow the
+delivery order `host`, `result`, `document`, `user` (`conversation/input-order`);
+FIFO order within each category remains a harness responsibility.
 
 `training=True` appends `TrainingChecker` to any preset; modes never include it.
-It warns about valid histories that turn-based training data rarely intends,
-because decoding stops only at a wait: `training/input-mid-burst` for input
-directly after output, and `training/final-wait` when the observed history,
-including a supplied prefix, ends with output. Standalone values are skipped.
-These warnings never change `ok` or `complete`. Result association uses counter and name;
-duplicate or unmatched results, reused counters and duplicate document IDs are findings.
-Claim-after-reply placement is advisory. Queue scheduling remains a harness
-responsibility.
+It warns with `training/final-wait` when the observed history, including a
+supplied prefix, ends with output, because decoding stops only at a wait and
+ordinary turn-based training data usually closes its final burst. Standalone
+values are skipped. These warnings never change `ok` or `complete`. Result
+association uses counter and name; duplicate or unmatched results, reused
+counters and duplicate document IDs are findings. Claim-after-reply placement
+is advisory. Queue scheduling remains a harness responsibility.
 
 `parse_arguments(call)` returns a fresh mutable dictionary, rejecting duplicate keys,
 non-finite values and invalid Unicode with `ArgumentError`.
@@ -285,8 +291,6 @@ output-end, header-end and wait. Adapters must apply that mask.
 `vocab_size`, `special_token_ids`, `get_vocab`, `token_to_id` and `id_to_token`
 provide the metadata needed by framework tokenizer wrappers; `token_bytes`
 returns the raw bytes of an ordinary vocabulary entry for incremental decoding.
-Request suspension at a message end is distinct from EOS and remains an external
-integration gate.
 
 ## Output parsing and recovery
 
@@ -302,8 +306,8 @@ are `encoding.output_parser()` (`push_tokens`) and `TextStreamParser`
 survive parsing; malformed framing or headers fail immediately.
 For unknown outputs, start events and `OpenMessage.type` carry the original wire
 name; completed messages store it in `UnknownOutput.output_type`. The harness
-does not dispatch them and appends an `UnknownMessageType` host notice at the
-next boundary, as required by the Apertus 2 profile. The library does not create
+does not dispatch them and appends an `UnknownMessageType` host notice after
+wait, as required by the Apertus 2 profile. The library does not create
 notices or interrupt a well-framed burst.
 `MessageStart` guarantees a structurally valid header. Payload deltas remain
 provisional until the message closes successfully.

@@ -140,8 +140,8 @@ The same flag works for `encode_items` and `encode_conversations`. Without it,
 encoding returns only IDs. Defaults are output/wait weight 1 and input/system
 weight 0; BOS and input framing always have weight 0. Weights do not change
 IDs and are returned before any training target shift. `training=True` adds
-advisory warnings for input arriving mid-output-burst or a final output without
-wait; these valid histories do not fail checking.
+an advisory warning when a history ends with output without a wait; this valid
+history does not fail checking.
 
 Details: [weight defaults and frame boundaries](docs/design.md#rendering-and-encoding),
 [training checks](docs/design.md#explicit-checking),

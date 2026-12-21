@@ -49,7 +49,7 @@ class ControlTokenIds:
 
 @dataclass(frozen=True, slots=True)
 class GenerationConstraints:
-    """Engine configuration; per-message request suspension is separate."""
+    """Engine stop token and forbidden special-token IDs."""
 
     eos_token_id: int
     forbidden_token_ids: tuple[int, ...]

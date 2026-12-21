@@ -105,9 +105,10 @@ def test_rule_table_unique():
     assert all(RULE_ID_RE.fullmatch(rule.id) for rule in table)
     assert all(rule.description.strip() for rule in table)
     assert all(checker.rules for checker in checkers_for("full", training=True))
-    assert {"training/input-mid-burst", "training/final-wait"} <= {
+    assert {"conversation/input-order", "training/final-wait"} <= {
         rule.id for rule in table
     }
+    assert "training/input-mid-burst" not in {rule.id for rule in table}
 
 
 def test_lightweight_paths_do_not_load_jsonschema():

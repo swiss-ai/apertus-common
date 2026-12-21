@@ -62,6 +62,7 @@ def fixtures(count: int, *, varied: bool, long: bool) -> list[Conversation]:
             items=[
                 User(payload="Look up a number"),
                 Call.build(name="lookup", counter=0, arguments={"number": index}),
+                Wait(),
                 Result(name="lookup", counter=0, payload="done"),
                 Reply(
                     payload="e\u0301雪🚀 <|out|> " * (1024 if long else 1),
@@ -126,12 +127,15 @@ def main() -> None:
         measure(f"{name}/total-warm", len(batch), total)
 
     for size in (100, 1000, 10000):
-        items: list[Call | Result | Host] = []
+        items: list[Call | Wait | Result | Reply | Host] = []
         for counter in range(size):
             items.extend(
                 [
                     Call(name="lookup", counter=counter, payload="{}"),
+                    Wait(),
                     Result(name="lookup", counter=counter, payload="done"),
+                    Reply(payload="ok"),
+                    Wait(),
                     Host(payload="notice"),
                 ]
             )
