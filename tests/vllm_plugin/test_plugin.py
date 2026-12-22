@@ -117,8 +117,10 @@ def test_apply_chat_template_matches_library_encoding(tokenizer) -> None:
     rendered = tokenizer.apply_chat_template(
         MESSAGES, tools=TOOLS, reasoning_effort="low", tokenize=False
     )
-    assert rendered.endswith("<|in|>user<|hdr|>Who is Pablo Picasso?<|/in|>")
-    assert '"thinking":"low"' in rendered
+    assert rendered.endswith(
+        '<|in|>user{"thinking":"low"}<|hdr|>Who is Pablo Picasso?<|/in|>'
+    )
+    assert '"thinking"' not in rendered.split("<|/in|>")[0]  # not in the system
     assert "get_weather" in rendered
 
 

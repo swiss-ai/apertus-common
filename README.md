@@ -259,6 +259,9 @@ Requests:
   `xhigh`, `max`), `enable_thinking: false` and invalid
   conversations such as a trailing assistant message without
   `continue_final_message`.
+- The thinking level sits in each user message's header, not in the system
+  prompt. The request's `reasoning_effort` sets it for every user message
+  without its own `reasoning_effort`; neither gives `medium`.
 - Replay matches the generation: valid tool-call arguments (parsed by vLLM)
   are re-serialized as compact JSON, others replay unchanged. Clients keep a
   burst's order only by sending one assistant message per streamed run.

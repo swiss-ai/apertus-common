@@ -46,13 +46,19 @@ The library preserves supplied messages, including zero-loss thinking; the harne
 owns retention and announced compaction. Partial-history checking cannot detect
 messages already removed by the caller.
 
-`SystemPrompt` contains required `thinking` (`low`, `medium`, `high`), optional
-`identity`, `behavior`, `environment`, and tools. Each `ToolSpec` has `name`,
+`SystemPrompt` contains optional `identity`, `behavior`, `environment`, and
+tools; it carries no thinking level. Each `ToolSpec` has `name`,
 `description`, `json_schema` (serialized as `schema`), and optional `policy`.
-`SystemPrompt.build()` defaults thinking to `medium`; direct construction and
-native loading require it. `Call.build()` accepts exactly one of raw `payload`
-or object `arguments`, serializing the latter as compact JSON. Raw arguments
-remain text until explicitly parsed or checked.
+Every `User` carries `thinking` (`low`, `medium`, `high`, default `medium`):
+the level of the model's answer to that message, until the next user message.
+It is always written, in native JSON and as the header field
+`<|in|>user{"thinking":"high"}<|hdr|>`; a stored user message without it loads
+as `medium`. An answer before any user message runs at `medium`.
+Profile deviation: the pinned profile revision puts `thinking` in the system
+prompt and defines no user header fields.
+`Call.build()` accepts exactly one of raw `payload` or object `arguments`,
+serializing the latter as compact JSON. Raw arguments remain text until
+explicitly parsed or checked.
 
 Models and their nested collections are immutable. Scalar coercion, non-finite
 JSON numbers, invalid Unicode and malformed header values are rejected.
@@ -109,9 +115,9 @@ serialize it onto one physical line with `Conversation.to_json()`:
 ```json
 {
   "schema_version": 2,
-  "system": {"thinking": "medium", "tools": []},
+  "system": {"tools": []},
   "items": [
-    {"type": "user", "payload": "Hello"},
+    {"type": "user", "payload": "Hello", "thinking": "medium"},
     {"type": "reply", "payload": "Hi"},
     {"type": "wait"}
   ]
@@ -391,9 +397,12 @@ fields, content kinds or message relationships raise `AdapterError` with a
 location and reason.
 
 Supported input includes text system/user/assistant/tool messages, reasoning
-text and function tools/calls. Developer messages and multiple system messages
-require `MappingPolicy(merge_system_messages=True)` and must precede all other
-messages. Text-part arrays are joined with diagnostics,
+text and function tools/calls. The request-level `reasoning_effort` is the
+`User.thinking` of every user message without its own `reasoning_effort`;
+neither gives `medium`. `to_openai` writes one request-level value when all
+user messages share a level, else one per user message. Developer messages and
+multiple system messages require `MappingPolicy(merge_system_messages=True)`
+and must precede all other messages. Text-part arrays are joined with diagnostics,
 and an empty assistant message becomes an empty reply with an `empty-assistant`
 diagnostic. Null tool fields count as absent; `strict: false` is accepted and
 `strict: true` is rejected because no constrained decoding exists.

@@ -424,9 +424,6 @@
           "default": null,
           "title": "Identity"
         },
-        "thinking": {
-          "$ref": "#/$defs/Thinking"
-        },
         "behavior": {
           "anyOf": [
             {
@@ -470,9 +467,7 @@
           "title": "Loss Weight"
         }
       },
-      "required": [
-        "thinking"
-      ],
+      "required": [],
       "title": "SystemPrompt",
       "type": "object"
     },
@@ -637,6 +632,10 @@
           ],
           "default": null,
           "title": "Loss Weight"
+        },
+        "thinking": {
+          "$ref": "#/$defs/Thinking",
+          "default": "medium"
         }
       },
       "required": [

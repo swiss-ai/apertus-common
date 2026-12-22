@@ -29,7 +29,7 @@ def test_compact_envelopes_preserve_payload_and_arrival_order():
     )
     assert (
         render_str(conversation)
-        == '<|in|>user<|hdr|> x \n<|/in|><|in|>host<|hdr|>y<|/in|><|out|>call{"name":"a\\"b","counter":-1}<|hdr|>bad JSON<|/out|><|wait|>'
+        == '<|in|>user{"thinking":"medium"}<|hdr|> x \n<|/in|><|in|>host<|hdr|>y<|/in|><|out|>call{"name":"a\\"b","counter":-1}<|hdr|>bad JSON<|/out|><|wait|>'
     )
 
 
@@ -40,14 +40,14 @@ def test_system_is_compact_json_in_regular_input_envelope():
     )
     assert (
         render_str(Conversation(system=system))
-        == '<|in|>system<|hdr|>{"identity":"A","thinking":"medium","tools":[{"name":"t","description":"D","schema":{"type":"object"}}]}<|/in|>'
+        == '<|in|>system<|hdr|>{"identity":"A","tools":[{"name":"t","description":"D","schema":{"type":"object"}}]}<|/in|>'
     )
 
 
 def test_system_without_tools_keeps_empty_tools_array():
     assert (
         render_str(Conversation(system=SystemPrompt.build()))
-        == '<|in|>system<|hdr|>{"thinking":"medium","tools":[]}<|/in|>'
+        == '<|in|>system<|hdr|>{"tools":[]}<|/in|>'
     )
 
 

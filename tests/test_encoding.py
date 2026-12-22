@@ -491,9 +491,7 @@ def test_loss_weights_follow_message_regions_without_changing_tokens(
 
 def test_system_weight_never_enters_wire_and_bos_is_zero(encoding):
     plain = Conversation(system=SystemPrompt.build(behavior="Hello"))
-    weighted = Conversation(
-        system=SystemPrompt(thinking="medium", behavior="Hello", loss_weight=0.5)
-    )
+    weighted = Conversation(system=SystemPrompt(behavior="Hello", loss_weight=0.5))
     result = encoding.encode_conversation(weighted, return_loss_weights=True)
     assert result.token_ids == encoding.encode_conversation(plain)
     assert render_str(weighted) == render_str(plain)
@@ -533,7 +531,7 @@ def test_batch_matches_scalar_weighted_and_unweighted_with_single_backend_batch(
 ):
     conversations = [
         Conversation(),
-        Conversation(system=SystemPrompt(thinking="high", loss_weight=0.5)),
+        Conversation(system=SystemPrompt(loss_weight=0.5)),
         Conversation(
             items=[User(payload="x", loss_weight=2), Reply(payload="🙂 <|wait|>")]
         ),

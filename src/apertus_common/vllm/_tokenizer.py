@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The format's thinking levels; no value selects the profile default.
+# The format's thinking levels, the default of each user message; none: medium.
 _EFFORTS = {None, "low", "medium", "high"}
 
 # Includes reasoning_content: from_openai keeps prior thinking as think frames.
@@ -47,6 +47,7 @@ _HF_MESSAGE_KEYS = {
     "tool_calls",
     "tool_call_id",
     "reasoning_content",
+    "reasoning_effort",  # on a user message: the thinking level of its answer
 }
 
 # Leading system and developer messages merge into the behavior field.

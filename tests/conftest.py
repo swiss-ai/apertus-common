@@ -21,7 +21,6 @@ from apertus_common import (
 def full_cast() -> Conversation:
     return Conversation(
         system=SystemPrompt(
-            thinking=Thinking.MEDIUM,
             identity="You are Aria.",
             behavior="Be brief.",
             environment="web",
@@ -36,7 +35,7 @@ def full_cast() -> Conversation:
         items=[
             Host(payload="Current time: 2026-10-01."),
             Document(payload="Reference", from_="user", id="a1"),
-            User(payload="What is the weather?"),
+            User(payload="What is the weather?", thinking=Thinking.HIGH),
             Think(payload="Check."),
             Call(name="weather", counter=0, payload='{"city":"Zurich"}'),
             Wait(),

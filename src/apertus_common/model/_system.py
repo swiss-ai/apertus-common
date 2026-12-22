@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Annotated, Self
+from typing import TYPE_CHECKING, Self
 
-from pydantic import BeforeValidator, Field
+from pydantic import Field
 
 from apertus_common.model._base import (
     ImmutableList,
@@ -14,16 +14,10 @@ from apertus_common.model._base import (
     NonEmptyHeaderValue,
     UnicodeScalarString,
 )
-from apertus_common.model._primitives import FiniteJsonObject, Thinking
+from apertus_common.model._primitives import FiniteJsonObject
 
 if TYPE_CHECKING:
     from apertus_common.checker import CheckMode, CheckOptions
-
-
-def _thinking(value: object) -> object:
-    if not isinstance(value, str):
-        raise ValueError("thinking must be a string or Thinking value")  # noqa: TRY004
-    return value
 
 
 class ToolSpec(Model, frozen=True):
@@ -37,7 +31,6 @@ class ToolSpec(Model, frozen=True):
 
 class SystemPrompt(Model, frozen=True):
     identity: UnicodeScalarString | None = None
-    thinking: Annotated[Thinking, BeforeValidator(_thinking)]
     behavior: UnicodeScalarString | None = None
     tools: ImmutableList[ToolSpec] = Field(default_factory=tuple)
     environment: UnicodeScalarString | None = None
@@ -47,7 +40,6 @@ class SystemPrompt(Model, frozen=True):
     def build(
         cls,
         *,
-        thinking: Thinking | str = Thinking.MEDIUM,
         identity: str | None = None,
         behavior: str | None = None,
         tools: Sequence[ToolSpec] = (),
@@ -59,7 +51,6 @@ class SystemPrompt(Model, frozen=True):
 
         result = cls.model_validate(
             {
-                "thinking": thinking,
                 "identity": identity,
                 "behavior": behavior,
                 "tools": tools,
